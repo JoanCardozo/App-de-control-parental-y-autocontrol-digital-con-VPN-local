@@ -24,6 +24,8 @@ class DnsVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.jc.safenet.START"
         const val ACTION_STOP = "com.jc.safenet.STOP"
+
+        private val EXCLUDED_APPS = listOf("com.whatsapp", "com.whatsapp.w4b")
         private const val VPN_ADDRESS = "10.111.0.2"
         private const val VPN_DNS = "10.111.0.1"
         @Volatile var isRunning = false
@@ -108,7 +110,11 @@ class DnsVpnService : VpnService() {
             .addDnsServer(VPN_DNS)
             .addRoute(VPN_DNS, 32)      // solo las consultas DNS pasan por la app
             .setBlocking(true)
+        if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
         b.addDisallowedApplication(packageName) // el tráfico de esta app sale directo
+        EXCLUDED_APPS.forEach {
+            try { b.addDisallowedApplication(it) } catch (_: Exception) { }
+        }
         BLACKHOLE_IPS.forEach { b.addRoute(it, 32) }
 
         tun = b.establish() ?: return
