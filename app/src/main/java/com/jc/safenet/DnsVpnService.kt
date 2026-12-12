@@ -54,6 +54,13 @@ class DnsVpnService : VpnService() {
             "tmomanga.com", "zonatmo.com", "lectortmo.com", "inmanga.com", "webtoons.com",
             "tapas.io", "myanimelist.net", "anilist.co", "crunchyroll.com"
         )
+        // Sitios extra que SIEMPRE se bloquean (agrega aquí los nuevos, uno por línea)
+        private val EXTRA_BLOCK = hashSetOf(
+            "lectorxd.com",
+            "duckduckgo.com",
+            "you.com", "kagi.com", "search.lycos.com", "yippy.com" ,"qwant.com" ,"startpage.com",
+            "ecosia.org"
+        )
     }
 
     private var tun: ParcelFileDescriptor? = null
@@ -224,6 +231,14 @@ class DnsVpnService : VpnService() {
         var c = name
         while (true) {
             if (ALLOW.contains(c)) return false
+            val i = c.indexOf('.')
+            if (i < 0) break
+            c = c.substring(i + 1)
+        }
+        // 1b) Bloqueos extra (el dominio y todos sus subdominios)
+        c = name
+        while (true) {
+            if (EXTRA_BLOCK.contains(c)) return true
             val i = c.indexOf('.')
             if (i < 0) break
             c = c.substring(i + 1)
