@@ -17,12 +17,35 @@ class GuardService : AccessibilityService() {
             "com.miui.powerkeeper"
         )
 
-        private val BROWSERS = setOf(
-            "com.android.chrome", "org.mozilla.firefox", "com.brave.browser",
-            "com.opera.browser", "com.opera.mini.native", "com.microsoft.emmx",
-            "com.sec.android.app.sbrowser", "com.mi.globalbrowser", "com.android.browser",
-            "com.duckduckgo.mobile.android", "com.google.android.googlequicksearchbox",
-            "com.kiwibrowser.browser", "com.vivaldi.browser", "com.UCMobile.intl", "mark.via.gp"
+        // Navegadores PERMITIDOS: en ellos se vigilan las palabras +18
+        private val SCAN_BROWSERS = setOf(
+            "com.android.chrome", "com.brave.browser", "com.google.android.googlequicksearchbox"
+        )
+
+        // Navegadores BLOQUEADOS: apenas se abren, te saca al inicio
+        private val BLOCKED_BROWSERS = setOf(
+            // Opera
+            "com.opera.browser", "com.opera.browser.beta", "com.opera.mini.native",
+            "com.opera.mini.native.beta", "com.opera.gx", "com.opera.touch",
+            // Firefox y derivados
+            "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix",
+            "org.mozilla.focus", "org.mozilla.klar", "org.mozilla.rocket",
+            // Microsoft Edge, Samsung, Vivaldi
+            "com.microsoft.emmx", "com.sec.android.app.sbrowser",
+            "com.sec.android.app.sbrowser.beta", "com.vivaldi.browser",
+            // DuckDuckGo, Tor, Kiwi, Ecosia, Aloha, Dolphin
+            "com.duckduckgo.mobile.android", "org.torproject.torbrowser",
+            "org.torproject.torbrowser_alpha", "com.kiwibrowser.browser",
+            "com.ecosia.android", "com.alohamobile.browser", "mobi.mgeek.TunnyBrowser",
+            // UC, Via, Puffin, Yandex
+            "com.UCMobile.intl", "com.uc.browser.en", "com.UCMobile", "mark.via.gp",
+            "mark.via", "com.cloudmosa.puffinFree", "com.cloudmosa.puffin", "com.yandex.browser",
+            // Navegadores de Xiaomi, Huawei y Transsion
+            "com.mi.globalbrowser", "com.mi.globalbrowser.mini", "com.android.browser",
+            "com.huawei.browser", "com.transsion.phoenix",
+            // Versiones de prueba de Chrome y similares
+            "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
+            "org.bromite.bromite", "org.cromite.cromite"
         )
 
         // Palabras que cuentan si EMPIEZAN una palabra (porn -> pornhub, porno, pornografía)
@@ -73,8 +96,14 @@ class GuardService : AccessibilityService() {
             return
         }
 
-        // Navegadores: palabras +18 escritas o visibles en pantalla
-        if (pkg in BROWSERS) {
+        // Navegadores no permitidos: te saca al inicio
+        if (pkg in BLOCKED_BROWSERS) {
+            kick()
+            return
+        }
+
+        // Navegadores permitidos: palabras +18 escritas o visibles en pantalla
+        if (pkg in SCAN_BROWSERS) {
             if (e.text.any { hasAdult(it?.toString()) }) { kick(); return }
             if (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
             val now = SystemClock.uptimeMillis()

@@ -221,15 +221,30 @@ class MainActivity : AppCompatActivity() {
         }
         val f = field("Escribe la clave")
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Desactivar protección")
+            .setTitle("Introduce la clave")
+            .setMessage("Sin la clave correcta la protección no se puede apagar.")
             .setView(box(f))
-            .setPositiveButton("Desactivar", null)
+            .setPositiveButton("Aceptar", null)
             .setNegativeButton("Cancelar", null)
             .create()
 
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                when (val r = Guard.check(this, f.text.toString())) {
+            val accept = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            accept.isEnabled = false   // gris hasta escribir al menos 15 caracteres
+            f.addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    accept.isEnabled = (s?.length ?: 0) >= Guard.MIN_LEN
+                }
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            })
+            accept.setOnClickListener {
+                val typed = f.text.toString()
+                if (typed.length < Guard.MIN_LEN) {
+                    f.error = "Escribe la clave completa"
+                    return@setOnClickListener
+                }
+                when (val r = Guard.check(this, typed)) {
                     is CheckResult.Ok -> {
                         dialog.dismiss()
                         Guard.disable(this)
@@ -246,6 +261,10 @@ class MainActivity : AppCompatActivity() {
                         dialog.dismiss()
                         Toast.makeText(this, "Bloqueado por 24 horas", Toast.LENGTH_LONG).show()
                         refresh()
+                    }
+                    is CheckResult.Error -> {
+                        dialog.dismiss()
+                        Toast.makeText(this, "Error de datos: no se puede apagar", Toast.LENGTH_LONG).show()
                     }
                 }
             }

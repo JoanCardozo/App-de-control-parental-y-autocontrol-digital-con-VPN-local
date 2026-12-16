@@ -11,6 +11,7 @@ import javax.crypto.spec.PBEKeySpec
 
 sealed class CheckResult {
     object Ok : CheckResult()
+    object Error : CheckResult()
     data class Wrong(val left: Int) : CheckResult()
     data class Locked(val ms: Long) : CheckResult()
 }
@@ -75,6 +76,7 @@ object Guard {
         return left
     }
 
+    /** Solo devuelve Ok si la clave es correcta. Ante cualquier duda, NO apaga. */
     fun check(c: Context, pw: String): CheckResult {
         val locked = lockLeftMs(c)
         if (locked > 0) return CheckResult.Locked(locked)
@@ -82,13 +84,20 @@ object Guard {
         val p = prefs(c)
         val saltS = p.getString("salt", null)
         val hashS = p.getString("hash", null)
-        if (saltS == null || hashS == null) return CheckResult.Ok
+        // Protección activa pero sin clave guardada: NO se permite apagar (falla cerrado)
+        if (saltS == null || hashS == null) return CheckResult.Error
 
         // El intento se cuenta ANTES de revisar (así no sirve cerrar la app a mitad)
         val attempts = p.getInt("attempts", 0) + 1
         p.edit().putInt("attempts", attempts).commit()
 
-        val ok = MessageDigest.isEqual(hash(pw, unb64(saltS)), unb64(hashS))
+        // Una clave de menos de 15 caracteres nunca puede ser correcta
+        val ok = pw.length >= MIN_LEN && try {
+            MessageDigest.isEqual(hash(pw, unb64(saltS)), unb64(hashS))
+        } catch (_: Exception) {
+            false
+        }
+
         if (ok) {
             p.edit().putInt("attempts", 0).commit()
             return CheckResult.Ok
