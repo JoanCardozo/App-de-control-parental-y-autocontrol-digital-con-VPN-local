@@ -1,6 +1,10 @@
 package com.jc.safenet
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -10,6 +14,20 @@ class GuardService : AccessibilityService() {
     companion object {
         // La propia app lo activa un momento cuando ella misma pide el permiso de VPN
         @Volatile var allowVpnDialog = false
+
+        private const val SYSTEMUI = "com.android.systemui"
+
+        // Textos del menú que sale al mantener pulsada una notificación
+        private val NOTIF_MENU = listOf(
+            "bloquear notificaciones", "acerca de la aplicación", "acerca de la app",
+            "información de la app", "información de la aplicación", "desactivar notificaciones",
+            "block notifications", "app info", "turn off notifications"
+        )
+
+        // Títulos del panel de "Apps activas" (tiene un botón Detener)
+        private val ACTIVE_APPS = listOf(
+            "apps activas", "aplicaciones activas", "active apps", "apps en ejecución"
+        )
 
         private val SETTINGS = setOf(
             "com.android.settings", "com.miui.securitycenter", "com.miui.packageinstaller",
@@ -24,26 +42,19 @@ class GuardService : AccessibilityService() {
 
         // Navegadores BLOQUEADOS: apenas se abren, te saca al inicio
         private val BLOCKED_BROWSERS = setOf(
-            // Opera
             "com.opera.browser", "com.opera.browser.beta", "com.opera.mini.native",
             "com.opera.mini.native.beta", "com.opera.gx", "com.opera.touch",
-            // Firefox y derivados
             "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix",
             "org.mozilla.focus", "org.mozilla.klar", "org.mozilla.rocket",
-            // Microsoft Edge, Samsung, Vivaldi
             "com.microsoft.emmx", "com.sec.android.app.sbrowser",
             "com.sec.android.app.sbrowser.beta", "com.vivaldi.browser",
-            // DuckDuckGo, Tor, Kiwi, Ecosia, Aloha, Dolphin
             "com.duckduckgo.mobile.android", "org.torproject.torbrowser",
             "org.torproject.torbrowser_alpha", "com.kiwibrowser.browser",
             "com.ecosia.android", "com.alohamobile.browser", "mobi.mgeek.TunnyBrowser",
-            // UC, Via, Puffin, Yandex
             "com.UCMobile.intl", "com.uc.browser.en", "com.UCMobile", "mark.via.gp",
             "mark.via", "com.cloudmosa.puffinFree", "com.cloudmosa.puffin", "com.yandex.browser",
-            // Navegadores de Xiaomi, Huawei y Transsion
             "com.mi.globalbrowser", "com.mi.globalbrowser.mini", "com.android.browser",
             "com.huawei.browser", "com.transsion.phoenix",
-            // Versiones de prueba de Chrome y similares
             "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
             "org.bromite.bromite", "org.cromite.cromite"
         )
@@ -82,9 +93,41 @@ class GuardService : AccessibilityService() {
     }
 
     private var lastScan = 0L
+    private var lastUiScan = 0L
     private var lastKick = 0L
     private var visited = 0
 
+    // ---------- Vigilante: si la VPN debe estar activa y no lo está, la reconecta ----------
+    private val handler = Handler(Looper.getMainLooper())
+    private val watchdog = object : Runnable {
+        override fun run() {
+            try {
+                if (Guard.isEnabled(this@GuardService) &&
+                    !DnsVpnService.isRunning &&
+                    VpnService.prepare(this@GuardService) == null
+                ) {
+                    startForegroundService(
+                        Intent(this@GuardService, DnsVpnService::class.java)
+                            .setAction(DnsVpnService.ACTION_START)
+                    )
+                }
+            } catch (_: Exception) { }
+            handler.postDelayed(this, 3000)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        handler.removeCallbacks(watchdog)
+        handler.post(watchdog)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(watchdog)
+        super.onDestroy()
+    }
+
+    // ---------- Eventos de pantalla ----------
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e == null || !Guard.isEnabled(this)) return
         val pkg = e.packageName?.toString() ?: return
@@ -99,6 +142,22 @@ class GuardService : AccessibilityService() {
         // Navegadores no permitidos: te saca al inicio
         if (pkg in BLOCKED_BROWSERS) {
             kick()
+            return
+        }
+
+        // Barra de notificaciones: menú de "Bloquear notificaciones" y "Apps activas"
+        if (pkg == SYSTEMUI) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastUiScan < 400) return
+            lastUiScan = now
+            val root = rootInActiveWindow ?: return
+            val sb = StringBuilder()
+            visited = 0
+            collect(root, 0, sb)
+            val all = sb.toString().lowercase()
+            if (all.contains("safenet") &&
+                (NOTIF_MENU.any { all.contains(it) } || ACTIVE_APPS.any { all.contains(it) })
+            ) kick()
             return
         }
 
@@ -125,6 +184,14 @@ class GuardService : AccessibilityService() {
     }
 
     private fun hasAdult(s: String?): Boolean = s != null && ADULT.containsMatchIn(s)
+
+    private fun collect(n: AccessibilityNodeInfo?, depth: Int, sb: StringBuilder) {
+        if (n == null || depth > 40 || visited > 1500) return
+        visited++
+        n.text?.let { sb.append(it).append('|') }
+        n.contentDescription?.let { sb.append(it).append('|') }
+        for (i in 0 until n.childCount) collect(n.getChild(i), depth + 1, sb)
+    }
 
     private fun scan(n: AccessibilityNodeInfo?, depth: Int): Boolean {
         if (n == null || depth > 40 || visited > 1500) return false

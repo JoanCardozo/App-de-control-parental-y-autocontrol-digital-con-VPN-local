@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
@@ -73,12 +75,26 @@ class DnsVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground()
-        if (intent?.action == ACTION_STOP) {
+        // Solo se apaga si lo piden con la clave (STOP) o si la protección ya está desactivada
+        if (intent?.action == ACTION_STOP || !Guard.isEnabled(this)) {
             stopVpn()
             return START_NOT_STICKY
         }
         startVpn()
         return START_STICKY
+    }
+
+    // Si alguien (o el sistema) desconecta la VPN con la protección activa, se reconecta sola
+    override fun onRevoke() {
+        isRunning = false
+        try { tun?.close() } catch (_: Exception) {}
+        tun = null
+        if (Guard.isEnabled(this) && VpnService.prepare(this) == null) {
+            Handler(Looper.getMainLooper()).postDelayed({ startVpn() }, 800)
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     // Servicio en primer plano: Android lo trata como importante y no lo cierra
@@ -158,7 +174,12 @@ class DnsVpnService : VpnService() {
             }
         } catch (_: Exception) {
         } finally {
-            stopVpn()
+            // Si se cayó por error, limpiar y dejar que el vigilante reconecte
+            if (isRunning) {
+                isRunning = false
+                try { tun?.close() } catch (_: Exception) {}
+                tun = null
+            }
         }
     }
 
